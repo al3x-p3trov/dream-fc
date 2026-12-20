@@ -115,6 +115,7 @@ func _on_pass() -> void:
 
 func _physics_process(delta: float) -> void:
 	state.pressing = controls.pressing
+	state.team_press = controls.team_press
 	state.step(delta, controls.move, controls.sprint)
 
 

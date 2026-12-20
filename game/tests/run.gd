@@ -277,6 +277,18 @@ func test_holding_tackle_closes_down() -> void:
 	check(m.owner != 1, "the pressing player reaches the carrier and challenges")
 
 
+func test_press_button_brings_a_second_defender() -> void:
+	var m := _empty_match()
+	_give(m, 1, Vector3(0, 0, 0))
+	m.controlled = 0
+	m.players[4].position = Vector3(-8, 0, 0)
+	_run(m, 1.0)
+	check(absf(m.players[4].position.x + 8.0) < 0.1, "stays put without the button")
+	m.team_press = true
+	_run(m, 1.5)
+	check(m.owner != 1 or m.flat(m.players[4].position, m.ball.position) < 2.0, "helper closes the carrier down")
+
+
 func test_skill_moves() -> void:
 	var m := _empty_match()
 	_give(m, 0, Vector3(0, 0, 0))
@@ -327,9 +339,15 @@ func test_two_fingers_move_sprint_and_swipe() -> void:
 	var tackles: Array[int] = []
 	c.tackle_pressed.connect(func(): tackles.append(1))
 	c.set_attacking(false)
-	_touch(c, 2, c._center(c._buttons["shoot"]), true)
+	_touch(c, 2, c._center(c._buttons["action"]), true)
 	c._process(DT)
 	check(tackles.size() == 1 and c.pressing, "tackle fires on touch and holding presses")
+	_touch(c, 2, c._center(c._buttons["action"]), false)
+	_touch(c, 3, c._center(c._buttons["through"]), true)
+	c._process(DT)
+	check(c.team_press and not c.pressing, "green holds the second presser when defending")
+	check(c._labels["through"].text == "PRESS" and c._labels["pass"].text == "SWITCH", "defending labels")
+	check(c._buttons["sprint"].size.x > c._buttons["action"].size.x, "sprint is the big button")
 	c.queue_free()
 
 

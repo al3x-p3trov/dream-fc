@@ -1,6 +1,8 @@
 class_name Controls
 extends CanvasLayer
 ## Touch joystick and buttons, with keyboard fallbacks (arrows, X, Space, C, Shift).
+## Default layout: the big button is always sprint; "action" shoots or tackles,
+## "pass" passes or switches, "through" plays a through ball or calls a second presser.
 
 signal pass_pressed
 signal through_pressed
@@ -19,6 +21,8 @@ var move := Vector2.ZERO
 var sprint := false
 ## True while the tackle button is held.
 var pressing := false
+## True while the press button is held: a second defender goes for the ball.
+var team_press := false
 var _attacking := true
 var _swipes := {}
 var _stick_base: Panel
@@ -37,10 +41,10 @@ func _ready() -> void:
 		Input.emulate_touch_from_mouse = false
 	_stick_base = _circle(STICK_RADIUS, Color(1, 1, 1, 0.2))
 	_stick_knob = _circle(50, Color(1, 1, 1, 0.55))
-	_button("shoot", 80, Color(0.95, 0.3, 0.2, 0.65))
-	_button("pass", 70, Color(0.2, 0.6, 0.95, 0.65))
-	_button("through", 60, Color(0.95, 0.75, 0.15, 0.65))
-	_button("sprint", 60, Color(0.2, 0.75, 0.35, 0.65))
+	_button("sprint", 80, Color(0.95, 0.3, 0.2, 0.65))
+	_button("action", 70, Color(0.2, 0.6, 0.95, 0.65))
+	_button("pass", 60, Color(0.95, 0.75, 0.15, 0.65))
+	_button("through", 60, Color(0.2, 0.75, 0.35, 0.65))
 	_power_bar = ColorRect.new()
 	_power_bar.color = Color(1, 0.85, 0.1)
 	_power_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -50,12 +54,12 @@ func _ready() -> void:
 	_place()
 
 
-## The same buttons switch and tackle when the other side has the ball.
+## The same buttons do the defending jobs when the other side has the ball.
 func set_attacking(has_ball: bool) -> void:
 	_attacking = has_ball
-	_labels["shoot"].text = "SHOOT" if has_ball else "TACKLE"
+	_labels["action"].text = "SHOOT" if has_ball else "TACKLE"
 	_labels["pass"].text = "PASS" if has_ball else "SWITCH"
-	_labels["through"].text = "THROUGH" if has_ball else "—"
+	_labels["through"].text = "THROUGH" if has_ball else "PRESS"
 	_labels["sprint"].text = "SPRINT\nswipe: skill"
 
 
@@ -88,10 +92,10 @@ func _place() -> void:
 	# Insets keep the controls clear of the iPhone's camera cutout and home bar.
 	_stick_base.position = Vector2(110, screen.y - 290)
 	var corner := Vector2(screen.x - 90, screen.y - 60)
-	_buttons["shoot"].position = corner + Vector2(-160, -180)
-	_buttons["pass"].position = corner + Vector2(-330, -140)
-	_buttons["through"].position = corner + Vector2(-270, -290)
-	_buttons["sprint"].position = corner + Vector2(-110, -315)
+	_buttons["sprint"].position = corner + Vector2(-160, -180)
+	_buttons["action"].position = corner + Vector2(-330, -140)
+	_buttons["pass"].position = corner + Vector2(-270, -290)
+	_buttons["through"].position = corner + Vector2(-110, -315)
 	_set_stick(Vector2.ZERO)
 
 
@@ -138,7 +142,7 @@ func _drag(finger: int, at: Vector2) -> void:
 			skill_swiped.emit(swipe.normalized())
 
 
-## The big button shoots with the ball and tackles without it.
+## Shoots with the ball and tackles without it.
 func _act() -> void:
 	if _attacking:
 		_start_shot()
@@ -155,7 +159,7 @@ func _press(finger: int, at: Vector2) -> void:
 					pass_pressed.emit()
 				"through":
 					through_pressed.emit()
-				"shoot":
+				"action":
 					_act()
 				"sprint":
 					_swipes[finger] = at
@@ -171,7 +175,7 @@ func _release(finger: int) -> void:
 	_swipes.erase(finger)
 	if id == "stick":
 		_set_stick(Vector2.ZERO)
-	elif id == "shoot":
+	elif id == "action":
 		_finish_shot()
 
 
@@ -196,7 +200,8 @@ func _process(_delta: float) -> void:
 	if move == Vector2.ZERO:
 		move = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
 	sprint = _fingers.values().has("sprint") or Input.is_key_pressed(KEY_SHIFT)
-	pressing = not _attacking and (_fingers.values().has("shoot") or Input.is_key_pressed(KEY_SPACE))
+	pressing = not _attacking and (_fingers.values().has("action") or Input.is_key_pressed(KEY_SPACE))
+	team_press = not _attacking and (_fingers.values().has("through") or Input.is_key_pressed(KEY_C))
 	# Held buttons light up, so it is clear the touch registered.
 	for id in _buttons:
 		var held: bool = _fingers.values().has(id) or (id == "sprint" and sprint)
@@ -204,5 +209,5 @@ func _process(_delta: float) -> void:
 	var power := 0.0
 	if _shot_started >= 0.0:
 		power = clampf((_now() - _shot_started) / HOLD_FOR_FULL_POWER, 0.0, 1.0)
-	_power_bar.position = _buttons["shoot"].position + Vector2(0, -22)
+	_power_bar.position = _buttons["action"].position + Vector2(0, -22)
 	_power_bar.size = Vector2(160.0 * power, 12)

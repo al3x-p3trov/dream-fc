@@ -40,6 +40,8 @@ var offside_players: Array[int] = []
 var stats := {}
 ## True while the user holds the tackle button: the player closes down by himself.
 var pressing := false
+## True while the user holds the press button: a second defender goes for the ball.
+var team_press := false
 
 
 func _init(seed_value := 0, ours := "4-4-2", theirs := "4-4-2") -> void:
@@ -191,6 +193,7 @@ func step(delta: float, move: Vector2, sprint: bool) -> void:
 		return
 	if restart != "":
 		restart_wait += delta
+	var helper := _press_helper() if team_press else -1
 	for i in players.size():
 		var p := players[i]
 		if p.sent_off:
@@ -212,6 +215,9 @@ func step(delta: float, move: Vector2, sprint: bool) -> void:
 			if pressing:
 				_challenge(i)
 		elif user and pressing and owner >= 0 and players[owner].team != p.team:
+			p.step(delta, towards(p, meeting_point(p)), true)
+			_challenge(i)
+		elif i == helper:
 			p.step(delta, towards(p, meeting_point(p)), true)
 			_challenge(i)
 		elif ai_enabled and (not user or (p.role == "GK" and i != owner)):
@@ -236,6 +242,21 @@ func step(delta: float, move: Vector2, sprint: bool) -> void:
 		_collect()
 	if owner < 0:
 		_check_out()
+
+
+## The closest outfield teammate to an opponent with the ball, apart from the user's player.
+func _press_helper() -> int:
+	if restart != "" or owner < 0 or players[owner].team == 0:
+		return -1
+	var best := -1
+	var best_distance := INF
+	for i in players.size():
+		var p := players[i]
+		if p.team == 0 and i != controlled and p.role != "GK" and not p.sent_off and p.stunned <= 0.0 \
+				and flat(p.position, ball.position) < best_distance:
+			best = i
+			best_distance = flat(p.position, ball.position)
+	return best
 
 
 func _challenge(i: int) -> void:
