@@ -2,13 +2,24 @@ class_name Footballer
 extends RefCounted
 ## One player's movement and attributes (1 to 20, as in PLAN.md). No rendering.
 
-const SPRINT_BOOST := 1.3
 const DEFAULTS := {
 	"pace": 14, "acceleration": 14, "stamina": 14,
-	"dribbling": 12, "finishing": 12, "passing": 12, "tackling": 12,
+	"dribbling": 12, "finishing": 12, "passing": 12, "tackling": 12, "keeping": 12,
 }
 
 var team: int
+## "GK", "DF", "MF" or "FW".
+var role := "MF"
+var yellows := 0
+var sent_off := false
+## Computer players wait this long before their next decision with the ball.
+var decision_wait := 0.0
+## Seconds left of a skill move's burst, which the stick cannot steer.
+var burst := 0.0
+var skill_wait := 0.0
+## Seconds left of a tackle lunge.
+var lunge := 0.0
+var number := 1
 var home: Vector3
 var position: Vector3
 var velocity := Vector3.ZERO
@@ -30,12 +41,25 @@ func _init(p_team: int, p_home: Vector3, p_attributes := {}) -> void:
 	attributes.merge(p_attributes, true)
 
 
+## Jogging speed in metres a second.
 func top_speed() -> float:
-	return 5.5 + attributes.pace * 0.25
+	return 5.2 + attributes.pace * 0.2
+
+
+## Sprinting separates players much more than jogging does.
+func sprint_speed() -> float:
+	return 6.0 + attributes.pace * 0.39
 
 
 func step(delta: float, move: Vector2, sprint: bool, speed_scale := 1.0) -> void:
 	touch_wait = maxf(0.0, touch_wait - delta)
+	skill_wait = maxf(0.0, skill_wait - delta)
+	if burst > 0.0:
+		burst -= delta
+		position += velocity * delta
+		position.x = clampf(position.x, -Ball.HALF_LENGTH, Ball.HALF_LENGTH)
+		position.z = clampf(position.z, -Ball.HALF_WIDTH, Ball.HALF_WIDTH)
+		return
 	if stunned > 0.0:
 		stunned = maxf(0.0, stunned - delta)
 		move = Vector2.ZERO
@@ -47,7 +71,7 @@ func step(delta: float, move: Vector2, sprint: bool, speed_scale := 1.0) -> void
 		stamina = maxf(0.0, stamina - delta / (8.0 + attributes.stamina * 0.5))
 	else:
 		stamina = minf(1.0, stamina + delta * (0.02 if sprint else 0.05))
-	var speed := top_speed() * speed_scale * (SPRINT_BOOST if sprinting else 1.0)
+	var speed := (sprint_speed() if sprinting else top_speed()) * speed_scale
 	var target := Vector3(move.x, 0, move.y) * speed
 	velocity = velocity.move_toward(target, (12.0 + attributes.acceleration * 1.5) * delta)
 	position += velocity * delta

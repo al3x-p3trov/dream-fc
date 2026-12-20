@@ -6,12 +6,21 @@ signal pass_pressed
 signal through_pressed
 ## Fired on release; power is 0 for a tap and 1 after HOLD_FOR_FULL_POWER seconds.
 signal shoot_released(power: float)
+signal tackle_pressed
+## A swipe that started on the sprint button, in screen directions.
+signal skill_swiped(direction: Vector2)
+
+const SWIPE_DISTANCE := 60.0
 
 const STICK_RADIUS := 110.0
 const HOLD_FOR_FULL_POWER := 0.7
 
 var move := Vector2.ZERO
 var sprint := false
+## True while the tackle button is held.
+var pressing := false
+var _attacking := true
+var _swipes := {}
 var _stick_base: Panel
 var _stick_knob: Panel
 var _buttons := {}
@@ -23,6 +32,9 @@ var _power_bar: ColorRect
 
 
 func _ready() -> void:
+	# On a phone, mouse emulation only risks phantom touches that drop a held button.
+	if DisplayServer.is_touchscreen_available():
+		Input.emulate_touch_from_mouse = false
 	_stick_base = _circle(STICK_RADIUS, Color(1, 1, 1, 0.2))
 	_stick_knob = _circle(50, Color(1, 1, 1, 0.55))
 	_button("shoot", 80, Color(0.95, 0.3, 0.2, 0.65))
@@ -40,10 +52,11 @@ func _ready() -> void:
 
 ## The same buttons switch and tackle when the other side has the ball.
 func set_attacking(has_ball: bool) -> void:
+	_attacking = has_ball
 	_labels["shoot"].text = "SHOOT" if has_ball else "TACKLE"
 	_labels["pass"].text = "PASS" if has_ball else "SWITCH"
 	_labels["through"].text = "THROUGH" if has_ball else "—"
-	_labels["sprint"].text = "SPRINT"
+	_labels["sprint"].text = "SPRINT\nswipe: skill"
 
 
 func _circle(radius: float, color: Color) -> Panel:
@@ -97,8 +110,8 @@ func _input(event: InputEvent) -> void:
 			_press(event.index, event.position)
 		else:
 			_release(event.index)
-	elif event is InputEventScreenDrag and _fingers.get(event.index) == "stick":
-		_set_stick(((event.position - _center(_stick_base)) / STICK_RADIUS).limit_length(1.0))
+	elif event is InputEventScreenDrag:
+		_drag(event.index, event.position)
 	elif event is InputEventKey and not event.echo:
 		match event.keycode:
 			KEY_X:
@@ -109,9 +122,28 @@ func _input(event: InputEvent) -> void:
 					through_pressed.emit()
 			KEY_SPACE:
 				if event.pressed:
-					_start_shot()
+					_act()
 				else:
 					_finish_shot()
+
+
+func _drag(finger: int, at: Vector2) -> void:
+	var id: String = _fingers.get(finger, "")
+	if id == "stick":
+		_set_stick(((at - _center(_stick_base)) / STICK_RADIUS).limit_length(1.0))
+	elif id == "sprint" and _swipes.has(finger):
+		var swipe: Vector2 = at - _swipes[finger]
+		if swipe.length() >= SWIPE_DISTANCE:
+			_swipes.erase(finger)
+			skill_swiped.emit(swipe.normalized())
+
+
+## The big button shoots with the ball and tackles without it.
+func _act() -> void:
+	if _attacking:
+		_start_shot()
+	else:
+		tackle_pressed.emit()
 
 
 func _press(finger: int, at: Vector2) -> void:
@@ -124,7 +156,9 @@ func _press(finger: int, at: Vector2) -> void:
 				"through":
 					through_pressed.emit()
 				"shoot":
-					_start_shot()
+					_act()
+				"sprint":
+					_swipes[finger] = at
 			return
 	if at.distance_to(_center(_stick_base)) < STICK_RADIUS * 2.0:
 		_fingers[finger] = "stick"
@@ -134,6 +168,7 @@ func _press(finger: int, at: Vector2) -> void:
 func _release(finger: int) -> void:
 	var id: String = _fingers.get(finger, "")
 	_fingers.erase(finger)
+	_swipes.erase(finger)
 	if id == "stick":
 		_set_stick(Vector2.ZERO)
 	elif id == "shoot":
@@ -161,6 +196,11 @@ func _process(_delta: float) -> void:
 	if move == Vector2.ZERO:
 		move = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
 	sprint = _fingers.values().has("sprint") or Input.is_key_pressed(KEY_SHIFT)
+	pressing = not _attacking and (_fingers.values().has("shoot") or Input.is_key_pressed(KEY_SPACE))
+	# Held buttons light up, so it is clear the touch registered.
+	for id in _buttons:
+		var held: bool = _fingers.values().has(id) or (id == "sprint" and sprint)
+		_buttons[id].modulate = Color(1.7, 1.7, 1.7) if held else Color.WHITE
 	var power := 0.0
 	if _shot_started >= 0.0:
 		power = clampf((_now() - _shot_started) / HOLD_FOR_FULL_POWER, 0.0, 1.0)

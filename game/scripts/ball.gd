@@ -15,6 +15,7 @@ var velocity := Vector3.ZERO
 
 
 ## Returns +1 for a goal at the +x end, -1 at the -x end, otherwise 0.
+## The ball may leave the pitch; MatchState decides the restart.
 func step(delta: float) -> int:
 	velocity.y -= GRAVITY * delta
 	position += velocity * delta
@@ -24,15 +25,9 @@ func step(delta: float) -> int:
 		var drag := exp(-ROLL_DRAG * delta)
 		velocity.x *= drag
 		velocity.z *= drag
-	if absf(position.z) > HALF_WIDTH:
-		position.z = signf(position.z) * HALF_WIDTH
-		velocity.z *= -0.6
-	if absf(position.x) > HALF_LENGTH:
+	if absf(position.x) > HALF_LENGTH and absf(position.z) < GOAL_HALF and position.y < GOAL_HEIGHT:
 		var side := int(signf(position.x))
-		if absf(position.z) < GOAL_HALF and position.y < GOAL_HEIGHT:
-			velocity = Vector3.ZERO
-			position = Vector3(0, RADIUS, 0)
-			return side
-		position.x = side * HALF_LENGTH
-		velocity.x *= -0.6
+		velocity = Vector3.ZERO
+		position = Vector3(0, RADIUS, 0)
+		return side
 	return 0
