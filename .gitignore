@@ -1,0 +1,5 @@
+.godot/
+*.tmp
+PLAN.md
+tools/
+.claude/
