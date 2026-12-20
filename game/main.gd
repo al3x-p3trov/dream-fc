@@ -46,6 +46,57 @@ func _box(size: Vector3, at: Vector3, color: Color) -> void:
 	add_child(node)
 
 
+## A terrace of seats with a crowd and an advert board. Its front faces +Z before turning.
+func _stand(at: Vector3, turn: float, width: float) -> void:
+	var root := Node3D.new()
+	root.position = at
+	root.rotation.y = turn
+	add_child(root)
+	var rows := 8
+	for row in rows:
+		var step := BoxMesh.new()
+		step.size = Vector3(width, 1.0 + row * 0.9, 1.6)
+		step.material = _material(Color(0.32, 0.34, 0.42) if row % 2 == 0 else Color(0.27, 0.29, 0.37))
+		var node := MeshInstance3D.new()
+		node.mesh = step
+		node.position = Vector3(0, step.size.y / 2.0, -1.5 - row * 1.6)
+		root.add_child(node)
+
+	# One MultiMesh draws the whole crowd in a single call, which keeps the phone fast.
+	var fan := BoxMesh.new()
+	fan.size = Vector3(0.55, 0.75, 0.4)
+	var fan_material := _material(Color.WHITE)
+	fan_material.vertex_color_use_as_albedo = true
+	fan.material = fan_material
+	var seats := int(width / 1.1)
+	var crowd := MultiMesh.new()
+	crowd.transform_format = MultiMesh.TRANSFORM_3D
+	crowd.use_colors = true
+	crowd.mesh = fan
+	crowd.instance_count = seats * rows
+	var colors := [Color(0.85, 0.2, 0.2), Color(0.2, 0.35, 0.8), Color(0.9, 0.85, 0.8),
+		Color(0.95, 0.75, 0.15), Color(0.15, 0.15, 0.18)]
+	for row in rows:
+		for seat in seats:
+			var i := row * seats + seat
+			var spot := Vector3(-width / 2.0 + 0.55 + seat * 1.1, 1.35 + row * 0.9, -1.5 - row * 1.6)
+			crowd.set_instance_transform(i, Transform3D(Basis(), spot))
+			crowd.set_instance_color(i, colors[(seat * 7 + row * 3 + seat / 5) % colors.size()])
+	var crowd_node := MultiMeshInstance3D.new()
+	crowd_node.multimesh = crowd
+	root.add_child(crowd_node)
+
+	var boards := int(width / 10.0)
+	for i in boards:
+		var board := BoxMesh.new()
+		board.size = Vector3(9.8, 1.1, 0.3)
+		board.material = _material(Color(0.95, 0.75, 0.15) if i % 2 == 0 else Color(0.1, 0.18, 0.45))
+		var node := MeshInstance3D.new()
+		node.mesh = board
+		node.position = Vector3(-width / 2.0 + 5.0 + i * 10.0, 0.55, 0)
+		root.add_child(node)
+
+
 func _player(shirt: Color, at: Vector3) -> Node3D:
 	var root := Node3D.new()
 	var body := CapsuleMesh.new()
@@ -83,8 +134,11 @@ func _build_world() -> void:
 		for z in [-GOAL_HALF, GOAL_HALF]:
 			_box(Vector3(0.15, 2.44, 0.15), Vector3(side * HALF_LENGTH, 1.22, z), white)
 		_box(Vector3(0.15, 0.15, GOAL_HALF * 2), Vector3(side * HALF_LENGTH, 2.44, 0), white)
-		_box(Vector3(5, 7, 80), Vector3(side * 62, 3.5, 0), Color(0.25, 0.27, 0.35))
-	_box(Vector3(120, 9, 5), Vector3(0, 4.5, -44), Color(0.3, 0.32, 0.42))
+	# Dark ground under everything, so no sky shows between the pitch and the stands.
+	_box(Vector3(220, 0.2, 180), Vector3(0, -0.3, -10), Color(0.12, 0.3, 0.14))
+	_stand(Vector3(0, 0, -39), 0.0, 120.0)
+	_stand(Vector3(-57, 0, 0), PI / 2.0, 76.0)
+	_stand(Vector3(57, 0, 0), -PI / 2.0, 76.0)
 
 	var spots := [Vector2(-47, 0), Vector2(-32, -20), Vector2(-34, -7), Vector2(-34, 7),
 		Vector2(-32, 20), Vector2(-18, -14), Vector2(-20, 0), Vector2(-18, 14),
@@ -145,6 +199,8 @@ func _build_ui() -> void:
 	info = Label.new()
 	info.position = Vector2(90, 20)
 	info.add_theme_font_size_override("font_size", 30)
+	info.add_theme_constant_override("outline_size", 10)
+	info.add_theme_color_override("font_outline_color", Color.BLACK)
 	layer.add_child(info)
 	stick_base = _circle(STICK_RADIUS, Color(1, 1, 1, 0.2), layer)
 	stick_knob = _circle(50, Color(1, 1, 1, 0.55), layer)

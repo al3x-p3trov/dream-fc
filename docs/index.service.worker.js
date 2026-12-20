@@ -4,9 +4,9 @@
 // Incrementing CACHE_VERSION will kick off the install event and force
 // previously cached resources to be updated from the network.
 /** @type {string} */
-const CACHE_VERSION = '1797783436|2725771';
+const CACHE_VERSION = '1797783874|2881326';
 /** @type {string} */
-const CACHE_PREFIX = 'Rise FC-sw-cache-';
+const CACHE_PREFIX = 'Dream FC-sw-cache-';
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
 /** @type {string} */
 const OFFLINE_URL = 'index.offline.html';
