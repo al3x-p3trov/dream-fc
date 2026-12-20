@@ -4,7 +4,7 @@
 // Incrementing CACHE_VERSION will kick off the install event and force
 // previously cached resources to be updated from the network.
 /** @type {string} */
-const CACHE_VERSION = '1797783874|2881326';
+const CACHE_VERSION = '1797786039|3293156';
 /** @type {string} */
 const CACHE_PREFIX = 'Dream FC-sw-cache-';
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
