@@ -79,6 +79,7 @@ func test_attributes_are_not_changed() -> void:
 func test_missing_and_out_of_range_attributes() -> void:
 	check(Ratings.fm_overall({}, "CB") == Ratings.fm_overall(_all(Ratings.DEFAULT_ATTRIBUTE), "CB"),
 		"missing attributes count as the default")
+	check(Ratings.fm_overall({"finishing": 18, "pace": 18}, "ST") == 90, "rated on the attributes it has")
 	check(Ratings.fm_overall(_all(25), "ST") == Ratings.fm_overall(_all(20), "ST"), "above 20 counts as 20")
 	check(Ratings.fm_overall(_all(0), "ST") == Ratings.fm_overall(_all(1), "ST"), "below 1 counts as 1")
 

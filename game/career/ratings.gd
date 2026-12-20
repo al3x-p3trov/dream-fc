@@ -61,11 +61,14 @@ static func weighted_average(attributes: Dictionary, position: String) -> float:
 	var total := 0.0
 	var weight_sum := 0.0
 	for attribute in table:
+		# Generated players carry fewer attributes: rate them on the ones they have.
+		if not attributes.has(attribute):
+			continue
 		var weight: float = table[attribute]
 		var value := clampf(float(attributes.get(attribute, DEFAULT_ATTRIBUTE)), 1.0, 20.0)
 		total += weight * value
 		weight_sum += weight
-	return total / weight_sum
+	return total / weight_sum if weight_sum > 0.0 else float(DEFAULT_ATTRIBUTE)
 
 
 ## Overall from attributes alone (FM-based): weighted average x 5, rounded, 1 to 99.

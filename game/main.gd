@@ -2,6 +2,9 @@ extends Node3D
 ## Draws the match and feeds it the player's input.
 
 const Front := preload("res://ui/front_end.gd")
+const PlayerModel := preload("res://visual/player_model.gd")
+const SKINS := [Color(0.93, 0.76, 0.62), Color(0.8, 0.6, 0.45), Color(0.6, 0.42, 0.3), Color(0.38, 0.25, 0.18)]
+const HAIR := [Color(0.08, 0.05, 0.03), Color(0.3, 0.18, 0.08), Color(0.75, 0.6, 0.3)]
 
 ## Chosen in the main menu; empty until then. Kept across scene reloads so "Play again" works.
 static var options := {}
@@ -13,7 +16,7 @@ var controls: Controls
 var camera: Camera3D
 var ball_node: MeshInstance3D
 var marker: MeshInstance3D
-var nodes: Array[Node3D] = []
+var nodes: Array[PlayerModel] = []
 var info: Label
 var player_info: Label
 var banner: Label
@@ -39,9 +42,10 @@ func _ready() -> void:
 		var shirt := Color(0.85, 0.12, 0.12) if p.team == 0 else Color(0.1, 0.25, 0.85)
 		if p.role == "GK":
 			shirt = Color(0.95, 0.8, 0.1) if p.team == 0 else Color(0.1, 0.1, 0.1)
-		var figure := _figure(shirt)
-		var girth: float = [0.85, 1.0, 1.22][p.build]
-		figure.scale = Vector3(girth, p.height / 181.0, girth)
+		var figure := PlayerModel.new()
+		add_child(figure)
+		var look := p.number * 7 + p.team * 3
+		figure.setup(shirt, Color.WHITE, p.height, p.build, SKINS[look % 4], HAIR[look % 3])
 		nodes.append(figure)
 	var sphere := SphereMesh.new()
 	sphere.radius = Ball.RADIUS
@@ -140,22 +144,6 @@ func _mesh(mesh: Mesh, parent: Node, height := 0.0) -> MeshInstance3D:
 	return node
 
 
-func _figure(shirt: Color) -> Node3D:
-	var root := Node3D.new()
-	var body := CapsuleMesh.new()
-	body.radius = 0.45
-	body.height = 1.5
-	body.material = _material(shirt)
-	_mesh(body, root, 0.95)
-	var head := SphereMesh.new()
-	head.radius = 0.28
-	head.height = 0.56
-	head.material = _material(Color(0.85, 0.65, 0.5))
-	_mesh(head, root, 1.95)
-	add_child(root)
-	return root
-
-
 func _on_pass() -> void:
 	if state.user_has_ball():
 		state.pass_ball(controls.move, false)
@@ -176,13 +164,8 @@ func _process(delta: float) -> void:
 		var p := state.players[i]
 		nodes[i].position = p.position
 		nodes[i].visible = not p.sent_off
-		# A lunge leans the body forward, so a tackle can be seen.
-		var size := nodes[i].scale
-		nodes[i].rotation = Vector3.ZERO
-		var lean := 1.4 if p.slide > 0.0 else (1.0 if p.lunge > 0.0 else 0.0)
-		if lean > 0.0 and Vector2(p.facing.x, p.facing.z).length() > 0.1:
-			nodes[i].rotate(Vector3.UP.cross(p.facing).normalized(), lean)
-			nodes[i].scale = size
+		var doing := "slide" if p.slide > 0.0 else ("lunge" if p.lunge > 0.0 else p.action)
+		nodes[i].animate(0.0 if menu.is_open() else delta, p.velocity, p.facing, doing)
 	ball_node.position = state.ball.position
 	var me := state.players[state.controlled]
 	marker.position = me.position + Vector3(0, 0.1, 0)

@@ -204,6 +204,10 @@ func _set_piece(kind: String, team: int, spot: Vector3) -> void:
 
 func step(delta: float, move: Vector2, sprint: bool) -> void:
 	message_wait = maxf(0.0, message_wait - delta)
+	for p in players:
+		p.action_time = maxf(0.0, p.action_time - delta)
+		if p.action_time == 0.0:
+			p.action = ""
 	if finished:
 		return
 	if pause > 0.0:
@@ -270,6 +274,9 @@ func step(delta: float, move: Vector2, sprint: bool) -> void:
 		score[team] += 1
 		_announce("GOAL!")
 		kickoff(1 - team)
+		for p in players:
+			if p.team == team and p.role != "GK":
+				p.act("celebrate", 1.5)
 		pause = 1.5
 		return
 	_keeper_saves()
@@ -537,6 +544,7 @@ func _kick(velocity: Vector3) -> void:
 			if j != owner and players[j].team == p.team and players[j].position.x * direction > line + 0.1:
 				offside_players.append(j)
 	p.touch_wait = 0.4
+	p.act("kick" if velocity.length() > 24.0 else "pass", 0.45)
 	last_touch = p.team
 	ball.velocity = velocity
 	ball.curve = Vector3.ZERO
@@ -730,6 +738,8 @@ func _dive(team: int, shot_side: float) -> void:
 	keeper.velocity = Vector3(0, 0, (guess * 2.6 - keeper.position.z) / 0.25)
 	keeper.burst = 0.25
 	if guess != 0:
+		var left := Vector3(keeper.facing.z, 0, -keeper.facing.x)
+		keeper.act("dive_left" if left.dot(keeper.velocity) > 0.0 else "dive_right", 0.9)
 		keeper.lunge = 0.0
 		keeper.slide = 0.0
 
@@ -846,6 +856,7 @@ func foul(by: int, on: int, behind: bool) -> void:
 	var fouler := players[by]
 	var victim := players[on]
 	stats.fouls[fouler.team] += 1
+	victim.act("fall", 1.0)
 	var spot := victim.position
 	var own_goal := -attack_direction(fouler.team) * Ball.HALF_LENGTH
 	if absf(spot.x - own_goal) < BOX_DEPTH and absf(spot.z) < BOX_HALF_WIDTH:

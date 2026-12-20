@@ -30,6 +30,9 @@ var build := 1
 ## "Explosive", "Controlled" or "Lengthy", as FC's acceleration types.
 var style := "Controlled"
 var skill_stars := 2
+## Something to show on the player model, such as "kick" or "fall", and for how long.
+var action := ""
+var action_time := 0.0
 var home: Vector3
 var position: Vector3
 var velocity := Vector3.ZERO
@@ -60,6 +63,11 @@ func top_speed() -> float:
 func sprint_speed() -> float:
 	var top: float = 5.2 + attributes.pace * 0.25
 	return top * (0.97 if style == "Explosive" else (1.03 if style == "Lengthy" else 1.0))
+
+
+func act(what: String, seconds: float) -> void:
+	action = what
+	action_time = seconds
 
 
 func step(delta: float, move: Vector2, sprint: bool, speed_scale := 1.0) -> void:
