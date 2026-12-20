@@ -212,8 +212,9 @@ func test_teammates_win_the_ball_back() -> void:
 func test_sprint_is_clearly_faster_and_differs_by_player() -> void:
 	var slow := Footballer.new(0, Vector3.ZERO, {"pace": 8})
 	var fast := Footballer.new(0, Vector3.ZERO, {"pace": 18})
-	check(fast.sprint_speed() > fast.top_speed() * 1.35, "sprinting is obvious")
-	check(fast.sprint_speed() > slow.sprint_speed() + 3.0, "quick players are far quicker")
+	check(fast.sprint_speed() > fast.top_speed() * 1.25, "sprinting is obvious")
+	check(fast.sprint_speed() < 10.5, "but not frantic")
+	check(fast.sprint_speed() > slow.sprint_speed() + 2.0, "quick players are clearly quicker")
 	var m := MatchState.new(4)
 	var paces := {}
 	for p in m.players:
@@ -257,6 +258,8 @@ func test_tackle_lunges_from_a_few_metres() -> void:
 		m.rng.seed = seed_value
 		m.players[0].attributes.tackling = 12
 		m.players[1].attributes.dribbling = 12
+		m.players[0].build = 1
+		m.players[1].build = 1
 		_give(m, 1, Vector3(0, 0, 0))
 		m.controlled = 0
 		m.players[0].position = Vector3(-4.0, 0, 0)
@@ -289,6 +292,255 @@ func test_press_button_brings_a_second_defender() -> void:
 	check(m.owner != 1 or m.flat(m.players[4].position, m.ball.position) < 2.0, "helper closes the carrier down")
 
 
+func test_momentum_and_first_touch() -> void:
+	var p := Footballer.new(0, Vector3.ZERO)
+	for i in 120:
+		p.step(DT, Vector2.RIGHT, true)
+	var frames := 0
+	while p.velocity.x > -5.0 and frames < 200:
+		p.step(DT, Vector2.LEFT, true)
+		frames += 1
+	check(frames * DT > 0.4, "turning round at full speed takes time: %.2f s" % (frames * DT))
+	var m := _empty_match()
+	m.players[4].position = Vector3(20, 0, 0)
+	_give(m, 0, Vector3(0, 0, 0))
+	m.pass_ball(Vector2.RIGHT, false)
+	for i in 120:
+		m.step(DT, Vector2.ZERO, false)
+		if m.owner == 4:
+			break
+	check(m.owner == 4 and m.players[4].settle > 0.0, "a firm pass needs a first touch")
+
+
+func test_lob_goes_over_a_defender() -> void:
+	var m := _empty_match()
+	m.players[4].position = Vector3(22, 0, 0)
+	_give(m, 0, Vector3(0, 0, 0))
+	m.players[1].position = Vector3(10, 0, 0)
+	m.players[3].position = Vector3(50, 0, 0)
+	m.lob(Vector2.RIGHT)
+	_run(m, 2.0)
+	check(m.owner == 4, "the lob reaches the teammate past the defender: owner %d" % m.owner)
+
+
+func test_finesse_curves_into_the_goal() -> void:
+	var goals := 0
+	var bent := false
+	for seed_value in 20:
+		var m := _empty_match()
+		m.rng.seed = seed_value
+		_give(m, 0, Vector3(34, 0, 8))
+		m.finesse(Vector2.ZERO, 0.5)
+		bent = m.ball.curve.z > 0.0
+		_run(m, 1.5)
+		goals += m.score[0]
+	check(bent, "spin pulls the ball back towards the far post")
+	check(goals >= 15, "with no keeper a finesse shot goes in: %d of 20" % goals)
+
+
+func test_slide_tackle() -> void:
+	var won := 0
+	var fouls := 0
+	for seed_value in 30:
+		var m := _empty_match()
+		m.rng.seed = seed_value
+		_give(m, 1, Vector3(0, 0, 0))
+		m.controlled = 0
+		m.players[0].position = Vector3(-4, 0, 0)
+		m.slide(Vector2.RIGHT)
+		check(m.players[0].slide > 0.0, "sliding")
+		_run(m, 0.6)
+		won += 1 if m.restart == "" and m.owner != 1 else 0
+		fouls += m.stats.fouls[0]
+	check(won >= 12, "slides from in front often win the ball: %d of 30" % won)
+	check(fouls > 0, "and sometimes foul")
+
+
+func test_difficulty_changes_the_opponents() -> void:
+	var easy := MatchState.new(7, "4-4-2", "4-4-2", 0)
+	var hard := MatchState.new(7, "4-4-2", "4-4-2", 2)
+	check(hard.players[1].attributes.pace > easy.players[1].attributes.pace, "better opponents")
+	check(hard.players[0].attributes.pace == easy.players[0].attributes.pace, "our team unchanged")
+
+
+func test_buttons_can_be_moved_and_are_remembered() -> void:
+	var path := "user://test_moved.cfg"
+	DirAccess.remove_absolute(path)
+	var c := Controls.new()
+	c.config_path = path
+	root.add_child(c)
+	var before := c._center(c._buttons["action"])
+	c.editing = true
+	_touch(c, 0, before, true)
+	var drag := InputEventScreenDrag.new()
+	drag.index = 0
+	drag.position = before + Vector2(-200, -100)
+	c._input(drag)
+	_touch(c, 0, drag.position, false)
+	c.resize_selected(1.2)
+	c.save_layout()
+	var again := Controls.new()
+	again.config_path = path
+	root.add_child(again)
+	check(again._center(again._buttons["action"]).distance_to(before + Vector2(-200, -100)) < 1.0, "position saved")
+	check(again._buttons["action"].size.x > 160.0, "size saved")
+	again.reset_layout()
+	check(again._center(again._buttons["action"]).distance_to(before) < 1.0, "reset")
+	c.queue_free()
+	again.queue_free()
+
+
+func test_switching_picks_a_useful_defender() -> void:
+	var m := _empty_match()
+	_give(m, 1, Vector3(0, 0, 0))
+	m.controlled = 0
+	m.players[4].position = Vector3(3, 0, 0)    # nearer, but already beaten
+	m.players[6].position = Vector3(-7, 0, 0)   # goal side
+	m.players[8].position = Vector3(-12, 0, 14)
+	m.switch_player()
+	check(m.controlled == 6, "the goal-side defender, not the beaten one: %d" % m.controlled)
+	m.controlled = 0
+	m.switch_player(Vector2.DOWN)
+	check(m.controlled == 8, "the stick chooses a direction: %d" % m.controlled)
+
+
+func test_control_follows_their_passes() -> void:
+	var m := _empty_match()
+	m.players[3].position = Vector3(20, 0, 20)
+	m.players[5].position = Vector3(-20, 0, -15)
+	m.players[6].position = Vector3(-26, 0, -15)
+	_give(m, 1, Vector3(0, 0, 0))
+	m.controlled = 0
+	m.players[0].position = Vector3(1, 0, 3)
+	m.pass_to(1, 5, false)
+	check(m.controlled == 6, "switches to the defender behind the receiver: %d" % m.controlled)
+
+
+func test_idle_defender_still_holds_his_ground() -> void:
+	var m := MatchState.new(2)
+	m.restart = ""
+	_give(m, 1, Vector3(0, 0, 0))
+	m.controlled = 0
+	m.players[0].position = Vector3(-15, 0, 4)
+	var start := m.flat(m.players[0].position, m.ball.position)
+	_run(m, 1.0)
+	check(m.owner < 0 or m.players[m.owner].team == 0 or m.flat(m.players[0].position, m.ball.position) < start,
+		"moves to get goal side without the stick")
+
+
+func test_attackers_make_runs_and_offer_passes() -> void:
+	var options := 0
+	var deep := 0
+	for seed_value in 10:
+		var m := MatchState.new(seed_value)
+		m.restart = ""
+		m.auto_user = true
+		_give(m, 4, Vector3(0, 0, 0))
+		for i in range(1, 22, 2):
+			m.players[i].stunned = 100.0
+		for i in 150:
+			# Hold the carrier in the middle while the others move around him.
+			m.players[4].decision_wait = 10.0
+			m.players[4].position = Vector3.ZERO
+			m.players[4].velocity = Vector3.ZERO
+			m.step(DT, Vector2.ZERO, false)
+			if m.owner != 4:
+				break
+		for i in range(0, 22, 2):
+			var p := m.players[i]
+			if i != 4 and p.role != "GK":
+				options += 1 if p.position.distance_to(m.players[4].position) < 18.0 else 0
+				deep += 1 if p.position.x > 8.0 else 0
+	check(options >= 25, "teammates come to support: %d" % options)
+	check(deep >= 15, "and others run forward: %d" % deep)
+
+
+func test_hard_shots() -> void:
+	var m := _empty_match()
+	_give(m, 0, Vector3(20, 0, 0))
+	m.shoot(Vector2.ZERO, 1.0)
+	check(m.ball.velocity.length() > 42.0, "full power is a rocket")
+	_give(m, 0, Vector3(20, 0, 0))
+	m.shoot(Vector2.ZERO, 0.0)
+	check(m.ball.velocity.length() > 26.0, "even a tap has bite")
+
+
+func _penalty(seed_value: int) -> MatchState:
+	var m := _empty_match()
+	m.rng.seed = seed_value
+	m.players[0].position = Vector3(45, 0, 0)
+	m.foul(1, 0, false)
+	return m
+
+
+func test_penalties() -> void:
+	var m := _penalty(1)
+	m.ai_enabled = true
+	var others: Array[Vector3] = []
+	for p in m.players:
+		others.append(p.position)
+	_run(m, 3.0, Vector2.DOWN)
+	var moved := 0
+	for i in 22:
+		moved += 1 if m.players[i].position.distance_to(others[i]) > 0.1 else 0
+	check(m.restart == "penalty" and moved == 0, "everyone waits for the kick: %d moved" % moved)
+	check(m.penalty_aim > 0.9, "the stick aims")
+	var goals := 0
+	for seed_value in 60:
+		m = _penalty(seed_value)
+		_run(m, 0.2, Vector2(0, 1 if seed_value % 2 == 0 else -1))
+		m.shoot(Vector2.ZERO, 0.6)
+		_run(m, 1.2)
+		goals += m.score[0]
+	check(goals >= 36 and goals <= 56, "most penalties score, some are saved: %d of 60" % goals)
+	m = _penalty(3)
+	m.shoot(Vector2.ZERO, 1.0)
+	_run(m, 1.2)
+	check(m.score[0] == 0, "full power goes over")
+
+
+func test_chosen_skill_moves_and_stars() -> void:
+	var m := _empty_match()
+	_give(m, 0, Vector3(0, 0, 0))
+	m.players[0].skill_stars = 4
+	m.preferred["forward"] = "rainbow"
+	m.skill(Vector2.RIGHT)
+	check(m.message == "RAINBOW FLICK" and m.ball.velocity.y > 5.0, "the chosen move")
+	m = _empty_match()
+	_give(m, 0, Vector3(0, 0, 0))
+	m.players[0].skill_stars = 1
+	m.preferred["forward"] = "rainbow"
+	m.skill(Vector2.RIGHT)
+	check(m.message == "KNOCK ON", "not enough stars falls back to the basic move")
+	for move in SkillMoves.MOVES:
+		m = _empty_match()
+		_give(m, 0, Vector3(0, 0, 0))
+		m.players[0].skill_stars = 4
+		m.preferred["right"] = move
+		m.skill(Vector2.DOWN)
+		_run(m, 2.5, Vector2(0.01, 0))
+		check(m.players[0].position.length() < 30.0 and m.players[0].skill_wait == 0.0, "%s runs" % move)
+
+
+func test_body_types() -> void:
+	var m := MatchState.new(11)
+	var builds := {}
+	var styles := {}
+	for p in m.players:
+		builds[p.build] = true
+		styles[p.style] = true
+	check(builds.size() == 3 and styles.size() == 3, "different bodies")
+	var quick := Footballer.new(0, Vector3.ZERO)
+	var long := Footballer.new(0, Vector3.ZERO)
+	quick.style = "Explosive"
+	long.style = "Lengthy"
+	for i in 15:
+		quick.step(DT, Vector2.RIGHT, true)
+		long.step(DT, Vector2.RIGHT, true)
+	check(quick.position.x > long.position.x, "explosive players get away first")
+	check(long.sprint_speed() > quick.sprint_speed(), "lengthy players are faster flat out")
+
+
 func test_skill_moves() -> void:
 	var m := _empty_match()
 	_give(m, 0, Vector3(0, 0, 0))
@@ -318,6 +570,8 @@ func _touch(c: Controls, finger: int, at: Vector2, pressed: bool) -> void:
 
 func test_two_fingers_move_sprint_and_swipe() -> void:
 	var c := Controls.new()
+	c.config_path = "user://test_layout.cfg"
+	DirAccess.remove_absolute(c.config_path)
 	root.add_child(c)
 	var stick := c._center(c._stick_base)
 	var button := c._center(c._buttons["sprint"])

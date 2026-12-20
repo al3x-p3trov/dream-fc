@@ -1,28 +1,54 @@
 class_name Controls
 extends CanvasLayer
-## Touch joystick and buttons, with keyboard fallbacks (arrows, X, Space, C, Shift).
+## Touch joystick and buttons, with keyboard fallbacks (arrows, X, Space, C, V, Shift).
 ## Default layout: the big button is always sprint; "action" shoots or tackles,
 ## "pass" passes or switches, "through" plays a through ball or calls a second presser.
+## Every control can be moved and resized; the layout is saved on the device.
 
 signal pass_pressed
+signal lob_pressed
 signal through_pressed
 ## Fired on release; power is 0 for a tap and 1 after HOLD_FOR_FULL_POWER seconds.
 signal shoot_released(power: float)
+## A swipe on the shoot button.
+signal finesse_released(power: float)
 signal tackle_pressed
+## A swipe on the tackle button, in screen directions.
+signal slide_swiped(direction: Vector2)
 ## A swipe that started on the sprint button, in screen directions.
 signal skill_swiped(direction: Vector2)
 
 const SWIPE_DISTANCE := 60.0
+const HOLD_FOR_FULL_POWER := 0.6
+## Centre of each control, from the bottom left (stick) or bottom right (buttons), and its radius.
+const DEFAULTS := {
+	"stick": [Vector2(220, -180), 110.0],
+	"sprint": [Vector2(-170, -160), 80.0],
+	"action": [Vector2(-350, -130), 70.0],
+	"pass": [Vector2(-300, -290), 60.0],
+	"through": [Vector2(-140, -315), 60.0],
+}
+const COLORS := {
+	"sprint": Color(0.95, 0.3, 0.2, 0.65),
+	"action": Color(0.2, 0.6, 0.95, 0.65),
+	"pass": Color(0.95, 0.75, 0.15, 0.65),
+	"through": Color(0.2, 0.75, 0.35, 0.65),
+}
 
-const STICK_RADIUS := 110.0
-const HOLD_FOR_FULL_POWER := 0.7
-
+var config_path := "user://layout.cfg"
 var move := Vector2.ZERO
 var sprint := false
 ## True while the tackle button is held.
 var pressing := false
 ## True while the press button is held: a second defender goes for the ball.
 var team_press := false
+## Set while a menu is open, so touches do nothing.
+var blocked := false
+## Set while the player is moving the buttons around.
+var editing := false
+var selected := "sprint"
+var opacity := 1.0
+var _layout := {}
 var _attacking := true
 var _swipes := {}
 var _stick_base: Panel
@@ -39,12 +65,11 @@ func _ready() -> void:
 	# On a phone, mouse emulation only risks phantom touches that drop a held button.
 	if DisplayServer.is_touchscreen_available():
 		Input.emulate_touch_from_mouse = false
-	_stick_base = _circle(STICK_RADIUS, Color(1, 1, 1, 0.2))
-	_stick_knob = _circle(50, Color(1, 1, 1, 0.55))
-	_button("sprint", 80, Color(0.95, 0.3, 0.2, 0.65))
-	_button("action", 70, Color(0.2, 0.6, 0.95, 0.65))
-	_button("pass", 60, Color(0.95, 0.75, 0.15, 0.65))
-	_button("through", 60, Color(0.2, 0.75, 0.35, 0.65))
+	_load_layout()
+	_stick_base = _circle(Color(1, 1, 1, 0.2))
+	_stick_knob = _circle(Color(1, 1, 1, 0.55))
+	for id in COLORS:
+		_button(id)
 	_power_bar = ColorRect.new()
 	_power_bar.color = Color(1, 0.85, 0.1)
 	_power_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -63,20 +88,19 @@ func set_attacking(has_ball: bool) -> void:
 	_labels["sprint"].text = "SPRINT\nswipe: skill"
 
 
-func _circle(radius: float, color: Color) -> Panel:
+func _circle(color: Color) -> Panel:
 	var style := StyleBoxFlat.new()
 	style.bg_color = color
-	style.set_corner_radius_all(int(radius))
+	style.set_corner_radius_all(400)
 	var panel := Panel.new()
 	panel.add_theme_stylebox_override("panel", style)
-	panel.size = Vector2(radius, radius) * 2.0
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(panel)
 	return panel
 
 
-func _button(id: String, radius: float, color: Color) -> void:
-	var panel := _circle(radius, color)
+func _button(id: String) -> void:
+	var panel := _circle(COLORS[id])
 	var text := Label.new()
 	text.add_theme_font_size_override("font_size", 24)
 	text.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -87,16 +111,27 @@ func _button(id: String, radius: float, color: Color) -> void:
 	_labels[id] = text
 
 
-func _place() -> void:
+func _anchor(id: String) -> Vector2:
 	var screen := get_viewport().get_visible_rect().size
-	# Insets keep the controls clear of the iPhone's camera cutout and home bar.
-	_stick_base.position = Vector2(110, screen.y - 290)
-	var corner := Vector2(screen.x - 90, screen.y - 60)
-	_buttons["sprint"].position = corner + Vector2(-160, -180)
-	_buttons["action"].position = corner + Vector2(-330, -140)
-	_buttons["pass"].position = corner + Vector2(-270, -290)
-	_buttons["through"].position = corner + Vector2(-110, -315)
+	return Vector2(0.0 if id == "stick" else screen.x, screen.y)
+
+
+func _radius(id: String) -> float:
+	return _layout[id][1]
+
+
+func _place_one(panel: Panel, center: Vector2, radius: float) -> void:
+	panel.size = Vector2(radius, radius) * 2.0
+	panel.position = center - panel.size / 2.0
+
+
+func _place() -> void:
+	_place_one(_stick_base, _anchor("stick") + _layout["stick"][0], _radius("stick"))
+	for id in _buttons:
+		_place_one(_buttons[id], _anchor(id) + _layout[id][0], _radius(id))
+	_stick_knob.size = Vector2.ONE * _radius("stick") * 0.9
 	_set_stick(Vector2.ZERO)
+	_tint()
 
 
 func _center(panel: Panel) -> Vector2:
@@ -105,10 +140,63 @@ func _center(panel: Panel) -> Vector2:
 
 func _set_stick(value: Vector2) -> void:
 	_stick = value
-	_stick_knob.position = _center(_stick_base) + value * STICK_RADIUS - _stick_knob.size / 2.0
+	_stick_knob.position = _center(_stick_base) + value * _radius("stick") - _stick_knob.size / 2.0
+
+
+func _tint() -> void:
+	_stick_base.modulate.a = opacity
+	_stick_knob.modulate.a = opacity
+	# Held buttons light up, so it is clear the touch registered.
+	for id in _buttons:
+		var held: bool = _fingers.values().has(id) or (id == "sprint" and sprint) or (editing and id == selected)
+		var shade := 1.7 if held else 1.0
+		_buttons[id].modulate = Color(shade, shade, shade, opacity)
+
+
+func _load_layout() -> void:
+	var file := ConfigFile.new()
+	file.load(config_path)
+	for id in DEFAULTS:
+		_layout[id] = [file.get_value(id, "offset", DEFAULTS[id][0]), file.get_value(id, "radius", DEFAULTS[id][1])]
+	opacity = file.get_value("all", "opacity", 1.0)
+
+
+func save_layout() -> void:
+	var file := ConfigFile.new()
+	for id in _layout:
+		file.set_value(id, "offset", _layout[id][0])
+		file.set_value(id, "radius", _layout[id][1])
+	file.set_value("all", "opacity", opacity)
+	file.save(config_path)
+
+
+func reset_layout() -> void:
+	for id in DEFAULTS:
+		_layout[id] = DEFAULTS[id].duplicate()
+	opacity = 1.0
+	_place()
+
+
+func resize_selected(factor: float) -> void:
+	_layout[selected][1] = clampf(_radius(selected) * factor, 40.0, 150.0)
+	_place()
+
+
+func cycle_opacity() -> void:
+	opacity = 1.0 if opacity < 0.45 else opacity - 0.2
+	_tint()
+
+
+func release_all() -> void:
+	_fingers.clear()
+	_swipes.clear()
+	_shot_started = -1.0
+	_set_stick(Vector2.ZERO)
 
 
 func _input(event: InputEvent) -> void:
+	if blocked:
+		return
 	if event is InputEventScreenTouch:
 		if event.pressed:
 			_press(event.index, event.position)
@@ -116,11 +204,14 @@ func _input(event: InputEvent) -> void:
 			_release(event.index)
 	elif event is InputEventScreenDrag:
 		_drag(event.index, event.position)
-	elif event is InputEventKey and not event.echo:
+	elif event is InputEventKey and not event.echo and not editing:
 		match event.keycode:
 			KEY_X:
 				if event.pressed:
 					pass_pressed.emit()
+			KEY_V:
+				if event.pressed:
+					lob_pressed.emit()
 			KEY_C:
 				if event.pressed:
 					through_pressed.emit()
@@ -133,48 +224,80 @@ func _input(event: InputEvent) -> void:
 
 func _drag(finger: int, at: Vector2) -> void:
 	var id: String = _fingers.get(finger, "")
-	if id == "stick":
-		_set_stick(((at - _center(_stick_base)) / STICK_RADIUS).limit_length(1.0))
-	elif id == "sprint" and _swipes.has(finger):
+	if editing:
+		if id != "":
+			var screen := get_viewport().get_visible_rect().size
+			_layout[id][0] = at.clamp(Vector2.ZERO, screen) - _anchor(id)
+			_place()
+	elif id == "stick":
+		_set_stick(((at - _center(_stick_base)) / _radius("stick")).limit_length(1.0))
+	elif _swipes.has(finger):
 		var swipe: Vector2 = at - _swipes[finger]
 		if swipe.length() >= SWIPE_DISTANCE:
 			_swipes.erase(finger)
-			skill_swiped.emit(swipe.normalized())
+			_swiped(id, swipe.normalized())
+
+
+func _swiped(id: String, direction: Vector2) -> void:
+	match id:
+		"sprint":
+			skill_swiped.emit(direction)
+		"pass":
+			if direction.y < -0.5:
+				lob_pressed.emit()
+		"action":
+			if not _attacking:
+				slide_swiped.emit(direction)
+			elif _shot_started >= 0.0:
+				var power := _power()
+				_shot_started = -1.0
+				finesse_released.emit(power)
 
 
 ## Shoots with the ball and tackles without it.
 func _act() -> void:
 	if _attacking:
-		_start_shot()
+		_shot_started = _now()
 	else:
 		tackle_pressed.emit()
 
 
 func _press(finger: int, at: Vector2) -> void:
-	for id in _buttons:
-		if at.distance_to(_center(_buttons[id])) <= _buttons[id].size.x / 2.0 + 8.0:
+	var ids := _buttons.keys()
+	if editing:
+		ids.append("stick")
+	for id in ids:
+		var panel: Panel = _stick_base if id == "stick" else _buttons[id]
+		if at.distance_to(_center(panel)) <= panel.size.x / 2.0 + 8.0:
 			_fingers[finger] = id
-			match id:
-				"pass":
-					pass_pressed.emit()
-				"through":
-					through_pressed.emit()
-				"action":
-					_act()
-				"sprint":
-					_swipes[finger] = at
+			if editing:
+				selected = id
+				_tint()
+				return
+			if id == "through":
+				through_pressed.emit()
+				return
+			if id == "action":
+				_act()
+			# These wait to see whether the touch turns into a swipe.
+			_swipes[finger] = at
 			return
-	if at.distance_to(_center(_stick_base)) < STICK_RADIUS * 2.0:
+	if not editing and at.distance_to(_center(_stick_base)) < _radius("stick") * 2.0:
 		_fingers[finger] = "stick"
-		_set_stick(((at - _center(_stick_base)) / STICK_RADIUS).limit_length(1.0))
+		_set_stick(((at - _center(_stick_base)) / _radius("stick")).limit_length(1.0))
 
 
 func _release(finger: int) -> void:
 	var id: String = _fingers.get(finger, "")
+	var was_tap := _swipes.has(finger)
 	_fingers.erase(finger)
 	_swipes.erase(finger)
+	if editing:
+		return
 	if id == "stick":
 		_set_stick(Vector2.ZERO)
+	elif id == "pass" and was_tap:
+		pass_pressed.emit()
 	elif id == "action":
 		_finish_shot()
 
@@ -183,14 +306,14 @@ func _now() -> float:
 	return Time.get_ticks_msec() / 1000.0
 
 
-func _start_shot() -> void:
-	_shot_started = _now()
+func _power() -> float:
+	return clampf((_now() - _shot_started) / HOLD_FOR_FULL_POWER, 0.0, 1.0)
 
 
 func _finish_shot() -> void:
 	if _shot_started < 0.0:
 		return
-	var power := clampf((_now() - _shot_started) / HOLD_FOR_FULL_POWER, 0.0, 1.0)
+	var power := _power()
 	_shot_started = -1.0
 	shoot_released.emit(power)
 
@@ -202,12 +325,7 @@ func _process(_delta: float) -> void:
 	sprint = _fingers.values().has("sprint") or Input.is_key_pressed(KEY_SHIFT)
 	pressing = not _attacking and (_fingers.values().has("action") or Input.is_key_pressed(KEY_SPACE))
 	team_press = not _attacking and (_fingers.values().has("through") or Input.is_key_pressed(KEY_C))
-	# Held buttons light up, so it is clear the touch registered.
-	for id in _buttons:
-		var held: bool = _fingers.values().has(id) or (id == "sprint" and sprint)
-		_buttons[id].modulate = Color(1.7, 1.7, 1.7) if held else Color.WHITE
-	var power := 0.0
-	if _shot_started >= 0.0:
-		power = clampf((_now() - _shot_started) / HOLD_FOR_FULL_POWER, 0.0, 1.0)
-	_power_bar.position = _buttons["action"].position + Vector2(0, -22)
-	_power_bar.size = Vector2(160.0 * power, 12)
+	_tint()
+	var action: Panel = _buttons["action"]
+	_power_bar.position = action.position + Vector2(0, -22)
+	_power_bar.size = Vector2(action.size.x * (_power() if _shot_started >= 0.0 else 0.0), 12)

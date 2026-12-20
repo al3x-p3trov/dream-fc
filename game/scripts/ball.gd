@@ -12,12 +12,15 @@ const ROLL_DRAG := 0.9
 
 var position := Vector3(0, RADIUS, 0)
 var velocity := Vector3.ZERO
+## Sideways pull from spin, while the ball is in flight.
+var curve := Vector3.ZERO
 
 
 ## Returns +1 for a goal at the +x end, -1 at the -x end, otherwise 0.
 ## The ball may leave the pitch; MatchState decides the restart.
 func step(delta: float) -> int:
 	velocity.y -= GRAVITY * delta
+	velocity += curve * delta
 	position += velocity * delta
 	if position.y <= RADIUS:
 		position.y = RADIUS
